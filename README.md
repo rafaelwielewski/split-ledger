@@ -1,155 +1,120 @@
 # split-ledger
 
-Mini split engine para um desafio técnico. Calcula taxas, distribui recebíveis entre múltiplos destinatários e registra tudo num livro de partidas dobradas que o próprio PostgreSQL mantém fechado.
+Splitting a sale between a marketplace and its sellers is easy. Giving part of it back, after the sellers have already withdrawn the money, is where cents and debts go missing.
 
-## Stack
+This is a small Django API that does both, on top of a double-entry ledger in PostgreSQL.
 
-- Python 3.12 ou 3.13
-- Django 5.2 + Django REST Framework
-- PostgreSQL 17 (via Docker)
-- pytest
+Designed by me, implemented with AI coding agents (Claude Code), and validated with an automated test suite.
 
-## Como rodar
+## See it work
 
-Precisa de Docker, Python e Poetry.
+You need Docker, Python 3.12 or 3.13, and Poetry.
 
 ```bash
 make install
-make dev    # sobe o banco, cria as tabelas e serve em http://127.0.0.1:8000
+make demo
 ```
 
-Se as portas estiverem ocupadas, use `make dev PORT=8001` e a variável `DB_PORT` para o banco (padrão 55432).
+```text
+1. A customer pays 100.00 by card
+   platform fee 3.20
+   bakery     77.44
+   courier    19.36
 
-## Endpoints
+2. The bakery withdraws everything
+   bakery      0.00
+   courier    19.36
 
-### POST /api/v1/payments
+3. The customer returns part of the order: 33.33
+   1.07 + 25.81 + 6.45 = 33.33 (platform, bakery, courier)
+   bakery    -25.81
+   courier    12.91
 
-Confirma um pagamento. Exige o header `Idempotency-Key`.
+4. The bakery now owes money, so a withdrawal is refused
+   422 Available balance is -25.81.
 
-**Request:**
-```json
-{
-  "amount": "297.00",
-  "currency": "BRL",
-  "payment_method": "card",
-  "installments": 3,
-  "splits": [
-    { "recipient_id": "producer_1", "role": "producer", "percent": 70 },
-    { "recipient_id": "affiliate_9", "role": "affiliate", "percent": 30 }
-  ]
-}
+5. The next sale pays the debt first
+   bakery     51.63
+   courier    32.27
+
+6. Twenty refunds of 30.00 hit that 100.00 sale at the same time
+   3 accepted, 17 refused
+   bakery    -18.07
+   courier    14.85
+
+Ledger: 7 operations, 0 that do not sum to zero
 ```
 
-**Response (201):**
-```json
-{
-  "payment_id": "a1b2c3d4-...",
-  "status": "captured",
-  "gross_amount": "297.00",
-  "platform_fee_amount": "16.04",
-  "net_amount": "280.96",
-  "refunded_amount": "0.00",
-  "receivables": [
-    { "recipient_id": "producer_1", "role": "producer", "amount": "196.67", "refunded_amount": "0.00" },
-    { "recipient_id": "affiliate_9", "role": "affiliate", "amount": "84.29", "refunded_amount": "0.00" }
-  ],
-  "outbox_event": { "type": "payment_captured", "status": "pending" }
-}
-```
+The operation count grows if you run it again on the same database. `make test` starts the database and runs the test suite, and `make dev` serves the API at `http://127.0.0.1:8000`. If those ports are taken, use `make dev PORT=8001` and set `DB_PORT` for the database (default 55432).
 
-Repetir a mesma key com o mesmo pedido devolve a resposta original, com o header `Idempotent-Replayed: true`. Com outro pedido, retorna 409.
+## API
 
-Erros: `400` pedido inválido ou sem key, `404` id desconhecido, `409` key usada em outro pedido, `422` a venda, o saldo ou o limite de parcelas não permite.
+| Method | Path | |
+|---|---|---|
+| POST | `/api/v1/checkout/quote` | Fee and split of a sale, without saving anything |
+| POST | `/api/v1/payments` | Capture a sale and split it |
+| GET | `/api/v1/payments/{id}` | Sale, status and how much each share gave back |
+| POST | `/api/v1/payments/{id}/refunds` | Partial or total refund |
+| POST | `/api/v1/recipients/{id}/payouts` | Withdraw from the available balance |
+| GET | `/api/v1/recipients/{id}/balance` | Balance, available amount and debt |
 
-### POST /api/v1/checkout/quote
-
-Simula o cálculo sem persistir nada. Mesma request do `/payments`, sem o header de idempotência. Útil para mostrar o breakdown de taxas antes de confirmar.
-
-### GET /api/v1/payments/{id}
-
-A venda, a situação (`captured`, `partially_refunded` ou `refunded`) e quanto cada um já devolveu.
-
-### POST /api/v1/payments/{id}/refunds
-
-Estorno parcial ou total: `{ "amount": "33.33" }`. Exige `Idempotency-Key`.
-
-### POST /api/v1/recipients/{id}/payouts
-
-Saque do saldo disponível: `{ "amount": "50.00" }`. Exige `Idempotency-Key`.
-
-### GET /api/v1/recipients/{id}/balance
-
-Saldo do recebedor, somado a partir do livro, com o disponível para saque e a dívida.
-
-## Testes
+The three endpoints that move money require an `Idempotency-Key` header.
 
 ```bash
-make test
+curl -X POST http://127.0.0.1:8000/api/v1/payments \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: order-1' \
+  -d '{"amount": "100.00", "currency": "BRL", "payment_method": "card", "installments": 1,
+       "splits": [{"recipient_id": "bakery", "role": "seller", "percent": 80},
+                  {"recipient_id": "courier", "role": "delivery", "percent": 20}]}'
 ```
 
-Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input, o comportamento do quote, as proteções do livro e pedidos simultâneos de estorno e saque. Os testes também rodam em PostgreSQL, porque é nele que estão as proteções.
+Errors: `400` invalid input, `404` unknown id, `409` key reused for a different request, `422` the sale, the balance or the installment limit does not allow it.
 
-## Decisões técnicas
+## Decisions
 
-### Precisão
+**Refunds are weighed by what is left, not by the original percentage.** Applying 80/20 to each partial refund rounds every time, and after enough of them someone has returned a cent more than they received. Here each refund is divided in proportion to what each participant still holds. Nobody can return more than they have, and refunding the remainder takes everyone to exactly zero. The sale and the refund use the same function, [`allocate`](app/services/allocation.py): largest remainder, on integer cents, with ties going to whoever comes first.
 
-Tudo `Decimal`, do serializer até o banco. Nunca passa por `float`. A taxa é calculada com `ROUND_HALF_UP` sobre o gross amount — então 297 × 5.40% = 16.038 vira 16.04.
+**A recipient can go negative.** The customer should not wait for a seller to have balance. The debt is just a negative balance, so the next sale pays it without any extra code. The platform also returns its fee in proportion.
 
-### Livro de partidas dobradas
+**The balance is not stored.** It is the sum of the recipient's ledger entries, so it cannot drift from them. The cost is a query that grows with history. A periodic balance snapshot would fix that when it matters.
 
-Cada venda vira uma operação cujos lançamentos somam zero. O dinheiro que entra é positivo, e o que a plataforma deve a alguém é negativo:
+**Every sale sums to zero.** Money that comes in is positive, and what the platform owes to someone is negative:
 
-| Conta | Valor |
+| Account | Amount |
 |---|---|
-| `cash` | 297.00 |
-| `platform_fees` | -16.04 |
-| `recipient:producer_1` | -196.67 |
-| `recipient:affiliate_9` | -84.29 |
+| `cash` | 100.00 |
+| `platform_fees` | -3.20 |
+| `recipient:bakery` | -77.44 |
+| `recipient:courier` | -19.36 |
 
-O banco recusa uma operação que não soma zero e qualquer `UPDATE` ou `DELETE` nos lançamentos ([`0002_ledger_guards.py`](app/migrations/0002_ledger_guards.py)). A aplicação já grava certo, mas isso protege contra um bug futuro ou um ajuste manual.
+**The database guards the ledger too.** Triggers reject an operation that does not sum to zero and any `UPDATE` or `DELETE` on the entries. The application already behaves, but a future bug or a manual fix in production might not.
 
-O saldo não fica salvo: é a soma dos lançamentos do recebedor, então nunca diverge deles. O custo é uma consulta que cresce com o histórico.
+**Locks are per row.** Refunds lock the payment and payouts lock the recipient. Sales only wait for each other when both create the same new recipient. The [concurrency tests](app/tests/test_concurrency.py) use real threads and commits, which is why the project needs PostgreSQL even for tests.
 
-### Estorno e dívida
+**The idempotency key commits with its effects.** A repeated request gets the original response, even if the payment has changed since. A request that was refused does not use up its key.
 
-Cada estorno é dividido pelo que ainda resta com cada participante, e não pelo percentual original. Aplicar 70/30 em cada parcial arredonda toda vez, e com o tempo alguém devolveria mais do que recebeu. Assim ninguém devolve mais do que tem, e estornar o que falta leva todos a exatamente zero. A plataforma devolve a taxa na mesma proporção.
+**Fees live in [`fees.toml`](fees.toml).** Each payment stores the fee it was charged, so a new rate never changes an old refund. An invalid file stops the application from starting.
 
-O recebedor pode ficar com saldo negativo: o cliente não espera o vendedor ter dinheiro. A próxima venda paga a dívida sem código extra, porque ela é só um saldo negativo. Se o vendedor nunca mais vender, cobrar é uma decisão do negócio.
+**Events use an outbox.** Each one is saved in the same transaction as the money it describes. `make publish` sends what is pending to `WEBHOOK_URL`, signed with `WEBHOOK_SECRET` (HMAC-SHA256 in `X-Signature`), and retries failures with growing intervals. Delivery is at least once and not strictly ordered, so receivers should deduplicate by `id`. The command sends what is due and exits, so it fits in a cron job.
 
-O estorno trava o pagamento, e o saque trava o recebedor. Vendas continuam entrando durante um saque.
+## What it does not do
 
-### Taxas
+- There is no authentication. It is meant to sit behind a service that has it.
+- No card is charged and no bank is called. A payment is recorded as captured and a payout as paid.
+- Debt is only recovered from future sales. If a seller never sells again, collecting is a business decision.
+- Chargebacks, other currencies and removal of old idempotency keys are out.
 
-Ficam em `fees.toml`, com valores fictícios. O arquivo é validado ao subir a aplicação: taxa negativa, quebrada ou que consumiria a venda inteira impede o start. Cada pagamento guarda a taxa cobrada em reais, então mudar o arquivo não altera vendas antigas.
+## Layout
 
-### Distribuição de centavos
+```text
+app/api/        HTTP: validation, status codes
+app/services/   the rules: allocation, fees, ledger, payments, refunds, payouts, idempotency, outbox
+app/models.py   tables and constraints
+app/migrations/0002_ledger_guards.py   the triggers
+```
 
-Usei largest remainder: calculo o `floor` de cada parte, em centavos inteiros, e distribuo os centavos restantes para quem tem maior fração descartada. Garante que `sum(receivables) == net_amount` exatamente. Arredondar cada parcela de forma independente seria mais simples, mas pode gerar ±1 centavo de divergência no total — num ledger isso não é aceitável. Em empate, o centavo vai para quem vem primeiro na lista, então o resultado é sempre o mesmo.
+Settings come from environment variables (`DB_*`, `DJANGO_*`, `WEBHOOK_*`), with defaults in [`config/settings.py`](config/settings.py) that match `compose.yaml`.
 
-### Idempotência
+## License
 
-A key, a venda e a resposta são gravadas na mesma transação ([`idempotency.py`](app/services/idempotency.py)). Por isso:
-
-- repetir devolve exatamente a resposta original, mesmo que as regras tenham mudado no meio tempo;
-- se a venda falha ou é recusada, a key não é gasta e pode ser usada de novo;
-- dois pedidos simultâneos com a mesma key não viram duas vendas: o segundo espera o primeiro na chave primária e recebe a mesma resposta.
-
-A key é obrigatória. Se fosse opcional, quem esquecesse poderia cobrar duas vezes sem perceber.
-
-### Em produção monitoraria
-
-- Latência p99 do `POST /payments`
-- Taxa de 409 por `Idempotency-Key` — se subir, tem bug no cliente
-- Lag da fila de outbox (`status = 'pending'` com `created_at` antigo)
-
-### O que faria a seguir
-
-Worker pra publicar os `OutboxEvent` pendentes.
-
-## Uso de IA
-
-Projetado por mim, implementado com agentes de IA (Claude Code) e validado por testes automatizados.
-
-## PR
-
-feature/payment-split-ledger → main
+[MIT](LICENSE)

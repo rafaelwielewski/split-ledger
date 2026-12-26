@@ -1,4 +1,4 @@
-.PHONY: install db migrate dev test lint format
+.PHONY: install db migrate dev test lint format demo publish
 
 PORT ?= 8000
 
@@ -13,6 +13,12 @@ migrate: db
 
 dev: migrate
 	DJANGO_DEBUG=1 poetry run python manage.py runserver $(PORT)
+
+demo: migrate
+	poetry run python manage.py demo
+
+publish: migrate
+	poetry run python manage.py publish_outbox
 
 test: db
 	poetry run pytest

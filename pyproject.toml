@@ -1,9 +1,10 @@
 [tool.poetry]
 name = "split-ledger"
 version = "0.2.0"
-description = "Marketplace payment split on a double-entry ledger that PostgreSQL itself keeps balanced."
+description = "Marketplace payment split with partial refunds, on a double-entry ledger that PostgreSQL keeps balanced."
 authors = ["Rafael Wielewski"]
 readme = "README.md"
+license = "MIT"
 package-mode = false
 
 [tool.poetry.dependencies]

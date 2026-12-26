@@ -46,7 +46,7 @@ def capture_payment(data: dict) -> dict:
     )
 
     receivables = [{'recipient_id': r.recipient_id, 'role': r.role, 'amount': str(r.amount)} for r in calc.receivables]
-    event = OutboxEvent.objects.create(
+    OutboxEvent.objects.create(
         type='payment_captured',
         payload={
             'payment_id': str(payment.id),
@@ -57,7 +57,7 @@ def capture_payment(data: dict) -> dict:
             'receivables': receivables,
         },
     )
-    return describe(payment, shares) | {'outbox_event': {'type': event.type, 'status': event.status}}
+    return describe(payment, shares)
 
 
 def get_payment(payment_id: uuid.UUID) -> dict:

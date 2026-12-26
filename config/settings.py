@@ -46,3 +46,5 @@ LOGGING = {
 }
 
 FEES_FILE = BASE_DIR / 'fees.toml'
+WEBHOOK_URL = os.environ.get('WEBHOOK_URL', '')
+WEBHOOK_SECRET = os.environ.get('WEBHOOK_SECRET', '')

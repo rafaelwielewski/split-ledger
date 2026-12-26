@@ -50,8 +50,6 @@ def test_api_pix_full_split(api_client, pix_payload):
     assert Decimal(data['net_amount']) == Decimal('99.50')
     assert len(data['receivables']) == 1
     assert Decimal(data['receivables'][0]['amount']) == Decimal('99.50')
-    assert data['outbox_event']['type'] == 'payment_captured'
-    assert data['outbox_event']['status'] == 'pending'
 
 
 @pytest.mark.django_db

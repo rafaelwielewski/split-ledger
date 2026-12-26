@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: split
+          POSTGRES_PASSWORD: split
+          POSTGRES_DB: split
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U split -h 127.0.0.1" --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pipx install poetry
+      - run: poetry install
+      - run: poetry run ruff check .
+      - run: poetry run ruff format --check .
+      - run: poetry run python manage.py makemigrations --check --dry-run
+      - run: poetry run pytest
+      - run: poetry run python manage.py migrate && poetry run python manage.py demo

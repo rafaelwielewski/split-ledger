@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.services.allocation import allocate
+from app.services.errors import BusinessError
 from app.services.fees import fee_amount, load_fees
 
 
@@ -26,7 +27,12 @@ def calculate_payment(
     installments: int,
     splits: list[dict],
 ) -> PaymentCalculation:
-    fee = fee_amount(amount, load_fees()[payment_method].rate_for(installments))
+    method = load_fees()[payment_method]
+    # Checked here and not with the input: if the limit drops, a retry must still replay the sale it made.
+    if installments > method.max_installments:
+        raise BusinessError(f'{payment_method} allows up to {method.max_installments} installments.')
+
+    fee = fee_amount(amount, method.rate_for(installments))
     net_amount = amount - fee
     parts = allocate(net_amount, [split['percent'] for split in splits])
 

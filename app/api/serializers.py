@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from app.services.fees import METHODS, load_fees
+from app.services.fees import METHODS
 
 
 class SplitSerializer(serializers.Serializer):
@@ -19,13 +19,7 @@ class PaymentInputSerializer(serializers.Serializer):
     splits = SplitSerializer(many=True)
 
     def validate(self, data):
-        method = data['payment_method']
-        installments = data.get('installments', 1)
         splits = data['splits']
-
-        limit = load_fees()[method].max_installments
-        if installments > limit:
-            raise serializers.ValidationError({'installments': f'{method} allows up to {limit}.'})
 
         if not (1 <= len(splits) <= 5):
             raise serializers.ValidationError({'splits': 'Must have between 1 and 5 recipients.'})
@@ -38,3 +32,7 @@ class PaymentInputSerializer(serializers.Serializer):
             raise serializers.ValidationError({'splits': 'Each recipient can appear only once.'})
 
         return data
+
+
+class IdempotencyKeySerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=255)

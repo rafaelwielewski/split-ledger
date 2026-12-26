@@ -1,10 +1,20 @@
+import uuid
+
 import pytest
 from rest_framework.test import APIClient
 
 
+class Client(APIClient):
+    """Sends a fresh Idempotency-Key unless the test sets one."""
+
+    def post(self, path, data, headers=None, **kwargs):
+        headers = {'Idempotency-Key': str(uuid.uuid4()), **(headers or {})}
+        return super().post(path, data, headers=headers, **kwargs)
+
+
 @pytest.fixture
 def api_client():
-    return APIClient()
+    return Client()
 
 
 @pytest.fixture

@@ -33,6 +33,8 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [],
     'UNAUTHENTICATED_USER': None,
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'DEFAULT_PARSER_CLASSES': ['app.api.parsers.StrictJSONParser'],
+    'EXCEPTION_HANDLER': 'app.api.errors.exception_handler',
 }
 
 # Without this, Django only prints tracebacks when DEBUG is on.

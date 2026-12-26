@@ -24,7 +24,7 @@ Se as portas estiverem ocupadas, use `make dev PORT=8001` e a variável `DB_PORT
 
 ### POST /api/v1/payments
 
-Confirma um pagamento. Aceita o header `Idempotency-Key`.
+Confirma um pagamento. Exige o header `Idempotency-Key`.
 
 **Request:**
 ```json
@@ -56,7 +56,9 @@ Confirma um pagamento. Aceita o header `Idempotency-Key`.
 }
 ```
 
-Idempotência via header `Idempotency-Key`: mesma key + mesmo payload retorna 200 com o resultado original; mesma key + payload diferente retorna 409. Sem o header, o endpoint processa normalmente sem proteção contra duplicatas.
+Repetir a mesma key com o mesmo pedido devolve a resposta original, com o header `Idempotent-Replayed: true`. Com outro pedido, retorna 409.
+
+Erros: `400` pedido inválido ou sem key, `409` key usada em outro pedido, `422` parcelas acima do limite de `fees.toml`.
 
 ### POST /api/v1/checkout/quote
 
@@ -105,11 +107,13 @@ Usei largest remainder: calculo o `floor` de cada parte, em centavos inteiros, e
 
 ### Idempotência
 
-`Idempotency-Key` no header é opcional. Quando presente, o payload é serializado em JSON canônico (chaves ordenadas, `Decimal` normalizado para dois casas) e transformado em SHA-256. O hash fica gravado no Payment.
+A key, a venda e a resposta são gravadas na mesma transação ([`idempotency.py`](app/services/idempotency.py)). Por isso:
 
-- Mesma key + mesmo hash → 200 com o resultado original, sem side effects
-- Mesma key + hash diferente → 409, o cliente reutilizou a key com outro payload
-- Race condition de requests simultâneas → o `unique=True` do banco lança `IntegrityError`, capturado e tratado retornando 200
+- repetir devolve exatamente a resposta original, mesmo que as regras tenham mudado no meio tempo;
+- se a venda falha ou é recusada, a key não é gasta e pode ser usada de novo;
+- dois pedidos simultâneos com a mesma key não viram duas vendas: o segundo espera o primeiro na chave primária e recebe a mesma resposta.
+
+A key é obrigatória. Se fosse opcional, quem esquecesse poderia cobrar duas vezes sem perceber.
 
 ### Em produção monitoraria
 

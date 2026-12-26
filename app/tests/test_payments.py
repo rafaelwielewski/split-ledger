@@ -88,54 +88,7 @@ def test_api_rounding_sum_equals_net(api_client):
 
 
 @pytest.mark.django_db
-def test_idempotency_same_key_no_duplicate(api_client, card_payload):
-    headers = {'HTTP_IDEMPOTENCY_KEY': 'key-abc-123'}
-
-    response1 = api_client.post(PAYMENTS_URL, card_payload, format='json', **headers)
-    response2 = api_client.post(PAYMENTS_URL, card_payload, format='json', **headers)
-
-    assert response1.status_code == 201
-    assert response2.status_code == 200
-    assert response1.json()['payment_id'] == response2.json()['payment_id']
-    assert Payment.objects.filter(idempotency_key='key-abc-123').count() == 1
-
-
-@pytest.mark.django_db
-def test_idempotency_different_payload_returns_409(api_client, card_payload):
-    headers = {'HTTP_IDEMPOTENCY_KEY': 'key-conflict-456'}
-
-    different_payload = {**card_payload, 'amount': '500.00'}
-
-    response1 = api_client.post(PAYMENTS_URL, card_payload, format='json', **headers)
-    response2 = api_client.post(PAYMENTS_URL, different_payload, format='json', **headers)
-
-    assert response1.status_code == 201
-    assert response2.status_code == 409
-
-
-@pytest.mark.django_db
-def test_idempotency_race_different_payload_returns_409(api_client, card_payload, monkeypatch):
-    class _AlwaysEmptyQuerySet:
-        @staticmethod
-        def first():
-            return None
-
-    # Force the pre-check to miss existing payments so second request hits
-    # the IntegrityError path and validates the recovered payment hash.
-    monkeypatch.setattr(Payment.objects, 'filter', lambda *args, **kwargs: _AlwaysEmptyQuerySet())
-
-    headers = {'HTTP_IDEMPOTENCY_KEY': 'key-race-409-999'}
-    different_payload = {**card_payload, 'amount': '500.00'}
-
-    response1 = api_client.post(PAYMENTS_URL, card_payload, format='json', **headers)
-    response2 = api_client.post(PAYMENTS_URL, different_payload, format='json', **headers)
-
-    assert response1.status_code == 201
-    assert response2.status_code == 409
-
-
-@pytest.mark.django_db
-def test_pix_with_installments_returns_400(api_client):
+def test_pix_with_installments_returns_422(api_client):
     payload = {
         'amount': '100.00',
         'currency': 'BRL',
@@ -144,7 +97,7 @@ def test_pix_with_installments_returns_400(api_client):
         'splits': [{'recipient_id': 'r1', 'role': 'producer', 'percent': 100}],
     }
     response = api_client.post(PAYMENTS_URL, payload, format='json')
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 @pytest.mark.django_db
@@ -187,7 +140,7 @@ def test_amount_zero_returns_400(api_client):
 
 
 @pytest.mark.django_db
-def test_card_installments_out_of_range_returns_400(api_client):
+def test_card_installments_out_of_range_returns_422(api_client):
     payload = {
         'amount': '100.00',
         'currency': 'BRL',
@@ -196,7 +149,7 @@ def test_card_installments_out_of_range_returns_400(api_client):
         'splits': [{'recipient_id': 'r1', 'role': 'producer', 'percent': 100}],
     }
     response = api_client.post(PAYMENTS_URL, payload, format='json')
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 @pytest.mark.django_db

@@ -14,8 +14,6 @@ class Recipient(models.Model):
 
 class Payment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    idempotency_key = models.CharField(max_length=255, unique=True, null=True, blank=True)
-    payload_hash = models.CharField(max_length=64)
     status = models.CharField(max_length=20, default='captured')
     gross_amount = models.DecimalField(max_digits=12, decimal_places=2)
     platform_fee_amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -58,6 +56,16 @@ class LedgerEntry(models.Model):
     class Meta:
         db_table = 'ledger_entries'
         indexes = [models.Index(name='ledger_account', fields=['account'])]
+
+
+class IdempotencyRecord(models.Model):
+    key = models.CharField(primary_key=True, max_length=255)
+    request_hash = models.CharField(max_length=64)
+    response_body = models.JSONField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'idempotency_records'
 
 
 class OutboxEvent(models.Model):

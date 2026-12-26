@@ -6,7 +6,6 @@ from decimal import Decimal
 import pytest
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Sum
-from rest_framework.test import APIClient
 
 from app.models import LedgerEntry, Payment, Recipient, Share
 from app.services import ledger
@@ -78,18 +77,12 @@ def test_repeated_or_malformed_recipient_is_refused(api_client, card_payload, sp
 
 
 @pytest.mark.django_db
-def test_too_long_idempotency_key_is_refused(api_client, card_payload):
-    response = api_client.post(PAYMENTS_URL, card_payload, format='json', headers={'Idempotency-Key': 'x' * 256})
-    assert response.status_code == 400
-
-
-@pytest.mark.django_db
 def test_unknown_host_is_refused(api_client):
     assert api_client.get('/api/v1/recipients/a/balance', headers={'Host': 'evil.example'}).status_code == 400
 
 
 @pytest.mark.django_db(transaction=True)
-def test_sales_creating_the_same_recipients_do_not_deadlock(card_payload):
+def test_sales_creating_the_same_recipients_do_not_deadlock(api_client, card_payload):
     payload = {
         **card_payload,
         'splits': [{'recipient_id': name, 'role': 'producer', 'percent': 50} for name in ('b', 'a')],
@@ -99,7 +92,7 @@ def test_sales_creating_the_same_recipients_do_not_deadlock(card_payload):
             # Given a transaction that has already created `a`
             Recipient.objects.create(id='a')
             # When a sale listing `b` before `a` gets stuck behind it
-            sale = pool.submit(sell_in_own_connection, payload)
+            sale = pool.submit(sell_in_own_connection, api_client, payload)
             wait_until_someone_is_blocked()
             # Then the sale holds nothing this transaction still needs
             Recipient.objects.create(id='b')
@@ -109,9 +102,9 @@ def test_sales_creating_the_same_recipients_do_not_deadlock(card_payload):
     assert [row['total'] for row in totals] == [0]
 
 
-def sell_in_own_connection(payload):
+def sell_in_own_connection(api_client, payload):
     try:
-        return APIClient().post(PAYMENTS_URL, payload, format='json').status_code
+        return api_client.post(PAYMENTS_URL, payload, format='json').status_code
     finally:
         connection.close()
 

@@ -5,14 +5,17 @@ from rest_framework import serializers
 from app.services.fees import METHODS
 
 
+class AmountSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
+
+
 class SplitSerializer(serializers.Serializer):
     recipient_id = serializers.RegexField(r'^[A-Za-z0-9_-]+\Z', max_length=100)
     role = serializers.CharField(max_length=50)
     percent = serializers.IntegerField(min_value=1, max_value=100)
 
 
-class PaymentInputSerializer(serializers.Serializer):
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
+class PaymentInputSerializer(AmountSerializer):
     currency = serializers.ChoiceField(choices=['BRL'])
     payment_method = serializers.ChoiceField(choices=METHODS)
     installments = serializers.IntegerField(min_value=1, default=1)

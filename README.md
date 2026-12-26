@@ -43,14 +43,15 @@ Confirma um pagamento. Exige o header `Idempotency-Key`.
 **Response (201):**
 ```json
 {
-  "payment_id": "pmt_a1b2c3d4-...",
+  "payment_id": "a1b2c3d4-...",
   "status": "captured",
   "gross_amount": "297.00",
   "platform_fee_amount": "16.04",
   "net_amount": "280.96",
+  "refunded_amount": "0.00",
   "receivables": [
-    { "recipient_id": "producer_1", "role": "producer", "amount": "196.67" },
-    { "recipient_id": "affiliate_9", "role": "affiliate", "amount": "84.29" }
+    { "recipient_id": "producer_1", "role": "producer", "amount": "196.67", "refunded_amount": "0.00" },
+    { "recipient_id": "affiliate_9", "role": "affiliate", "amount": "84.29", "refunded_amount": "0.00" }
   ],
   "outbox_event": { "type": "payment_captured", "status": "pending" }
 }
@@ -58,15 +59,27 @@ Confirma um pagamento. Exige o header `Idempotency-Key`.
 
 Repetir a mesma key com o mesmo pedido devolve a resposta original, com o header `Idempotent-Replayed: true`. Com outro pedido, retorna 409.
 
-Erros: `400` pedido inválido ou sem key, `409` key usada em outro pedido, `422` parcelas acima do limite de `fees.toml`.
+Erros: `400` pedido inválido ou sem key, `404` id desconhecido, `409` key usada em outro pedido, `422` a venda, o saldo ou o limite de parcelas não permite.
 
 ### POST /api/v1/checkout/quote
 
 Simula o cálculo sem persistir nada. Mesma request do `/payments`, sem o header de idempotência. Útil para mostrar o breakdown de taxas antes de confirmar.
 
+### GET /api/v1/payments/{id}
+
+A venda, a situação (`captured`, `partially_refunded` ou `refunded`) e quanto cada um já devolveu.
+
+### POST /api/v1/payments/{id}/refunds
+
+Estorno parcial ou total: `{ "amount": "33.33" }`. Exige `Idempotency-Key`.
+
+### POST /api/v1/recipients/{id}/payouts
+
+Saque do saldo disponível: `{ "amount": "50.00" }`. Exige `Idempotency-Key`.
+
 ### GET /api/v1/recipients/{id}/balance
 
-Saldo do recebedor, somado a partir do livro.
+Saldo do recebedor, somado a partir do livro, com o disponível para saque e a dívida.
 
 ## Testes
 
@@ -74,7 +87,7 @@ Saldo do recebedor, somado a partir do livro.
 make test
 ```
 
-Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input, o comportamento do quote e as proteções do livro. Os testes também rodam em PostgreSQL, porque é nele que estão as proteções.
+Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input, o comportamento do quote, as proteções do livro e pedidos simultâneos de estorno e saque. Os testes também rodam em PostgreSQL, porque é nele que estão as proteções.
 
 ## Decisões técnicas
 
@@ -96,6 +109,14 @@ Cada venda vira uma operação cujos lançamentos somam zero. O dinheiro que ent
 O banco recusa uma operação que não soma zero e qualquer `UPDATE` ou `DELETE` nos lançamentos ([`0002_ledger_guards.py`](app/migrations/0002_ledger_guards.py)). A aplicação já grava certo, mas isso protege contra um bug futuro ou um ajuste manual.
 
 O saldo não fica salvo: é a soma dos lançamentos do recebedor, então nunca diverge deles. O custo é uma consulta que cresce com o histórico.
+
+### Estorno e dívida
+
+Cada estorno é dividido pelo que ainda resta com cada participante, e não pelo percentual original. Aplicar 70/30 em cada parcial arredonda toda vez, e com o tempo alguém devolveria mais do que recebeu. Assim ninguém devolve mais do que tem, e estornar o que falta leva todos a exatamente zero. A plataforma devolve a taxa na mesma proporção.
+
+O recebedor pode ficar com saldo negativo: o cliente não espera o vendedor ter dinheiro. A próxima venda paga a dívida sem código extra, porque ela é só um saldo negativo. Se o vendedor nunca mais vender, cobrar é uma decisão do negócio.
+
+O estorno trava o pagamento, e o saque trava o recebedor. Vendas continuam entrando durante um saque.
 
 ### Taxas
 
@@ -123,7 +144,7 @@ A key é obrigatória. Se fosse opcional, quem esquecesse poderia cobrar duas ve
 
 ### O que faria a seguir
 
-Worker pra publicar os `OutboxEvent` pendentes e um `GET /api/v1/payments/{id}` pra consulta.
+Worker pra publicar os `OutboxEvent` pendentes.
 
 ## Uso de IA
 

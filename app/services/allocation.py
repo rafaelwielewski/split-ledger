@@ -9,7 +9,7 @@ def allocate(total: Decimal, weights: Sequence[Decimal | int]) -> list[Decimal]:
 
     Largest remainder method on integer cents: everyone gets the floor of their part, and the cents left over
     go to whoever lost the biggest fraction. Ties go to whoever comes first, so the result is deterministic.
-    When `total <= sum(weights)`, no part is ever larger than its own weight.
+    When `total <= sum(weights)`, no part is ever larger than its own weight. Refunds rely on that.
     """
     cents = int(total * 100)
     units = [int(Decimal(weight) * 100) for weight in weights]

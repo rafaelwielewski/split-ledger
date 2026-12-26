@@ -71,4 +71,4 @@ def test_changing_fees_does_not_change_past_sales(api_client, card_payload, fees
     load_fees.cache_clear()
     # Then only new sales pay it
     assert api_client.post('/api/v1/payments', card_payload, format='json').json()['platform_fee_amount'] == '35.64'
-    assert str(Payment.objects.get(id=sale['payment_id'].removeprefix('pmt_')).platform_fee_amount) == '14.85'
+    assert str(Payment.objects.get(id=sale['payment_id']).platform_fee_amount) == '14.85'

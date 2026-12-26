@@ -1,14 +1,13 @@
 from collections.abc import Callable
 
-from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from app.api.serializers import IdempotencyKeySerializer, PaymentInputSerializer
-from app.models import Recipient
-from app.services import ledger
+from app.api.serializers import AmountSerializer, IdempotencyKeySerializer, PaymentInputSerializer
 from app.services.idempotency import run_once
-from app.services.payments import capture_payment
+from app.services.payments import capture_payment, get_payment
+from app.services.payouts import get_balance, pay_out
+from app.services.refunds import refund_payment
 from app.services.split_calculator import calculate_payment
 
 
@@ -55,8 +54,29 @@ class QuoteView(APIView):
         )
 
 
+class PaymentDetailView(APIView):
+    def get(self, request, payment_id):
+        return Response(get_payment(payment_id))
+
+
+class RefundView(APIView):
+    def post(self, request, payment_id):
+        data = validated_amount(request)
+        return idempotent(request, data, lambda: refund_payment(payment_id, data['amount']))
+
+
+class PayoutView(APIView):
+    def post(self, request, recipient_id):
+        data = validated_amount(request)
+        return idempotent(request, data, lambda: pay_out(recipient_id, data['amount']))
+
+
 class BalanceView(APIView):
     def get(self, request, recipient_id):
-        if not Recipient.objects.filter(id=recipient_id).exists():
-            raise NotFound('Recipient not found.')
-        return Response({'recipient_id': recipient_id, 'balance': str(ledger.recipient_balance(recipient_id))})
+        return Response(get_balance(recipient_id))
+
+
+def validated_amount(request) -> dict:
+    serializer = AmountSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data

@@ -48,11 +48,11 @@ Confirma um pagamento. Aceita o header `Idempotency-Key`.
   "payment_id": "pmt_a1b2c3d4-...",
   "status": "captured",
   "gross_amount": "297.00",
-  "platform_fee_amount": "26.70",
-  "net_amount": "270.30",
+  "platform_fee_amount": "16.04",
+  "net_amount": "280.96",
   "receivables": [
-    { "recipient_id": "producer_1", "role": "producer", "amount": "189.21" },
-    { "recipient_id": "affiliate_9", "role": "affiliate", "amount": "81.09" }
+    { "recipient_id": "producer_1", "role": "producer", "amount": "196.67" },
+    { "recipient_id": "affiliate_9", "role": "affiliate", "amount": "84.29" }
   ],
   "outbox_event": { "type": "payment_captured", "status": "pending" }
 }
@@ -70,17 +70,21 @@ Simula o cálculo sem persistir nada. Mesma request do `/payments`, sem o header
 make test
 ```
 
-Cobre os 5 cenários do desafio: PIX com taxa zero, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input e o comportamento do quote.
+Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input e o comportamento do quote.
 
 ## Decisões técnicas
 
 ### Precisão
 
-Tudo `Decimal`, do serializer até o banco. Nunca passa por `float`. A taxa é calculada com `ROUND_HALF_UP` sobre o gross amount — então 297 × 8.99% = 26.7003 vira 26.70.
+Tudo `Decimal`, do serializer até o banco. Nunca passa por `float`. A taxa é calculada com `ROUND_HALF_UP` sobre o gross amount — então 297 × 5.40% = 16.038 vira 16.04.
+
+### Taxas
+
+Ficam em `fees.toml`, com valores fictícios. O arquivo é validado ao subir a aplicação: taxa negativa, quebrada ou que consumiria a venda inteira impede o start. Cada pagamento guarda a taxa cobrada em reais, então mudar o arquivo não altera vendas antigas.
 
 ### Distribuição de centavos
 
-Usei largest remainder: calculo o `floor` de cada parte e distribuo os centavos restantes para quem tem maior fração descartada. Garante que `sum(receivables) == net_amount` exatamente. Arredondar cada parcela de forma independente seria mais simples, mas pode gerar ±1 centavo de divergência no total — num ledger isso não é aceitável.
+Usei largest remainder: calculo o `floor` de cada parte, em centavos inteiros, e distribuo os centavos restantes para quem tem maior fração descartada. Garante que `sum(receivables) == net_amount` exatamente. Arredondar cada parcela de forma independente seria mais simples, mas pode gerar ±1 centavo de divergência no total — num ledger isso não é aceitável. Em empate, o centavo vai para quem vem primeiro na lista, então o resultado é sempre o mesmo.
 
 ### Idempotência
 

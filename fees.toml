@@ -1,0 +1,10 @@
+# Fictional rates. Editing this file only affects new sales: each payment stores the fee it was charged.
+[pix]
+rate = "0.0050"
+extra_per_installment = "0"
+max_installments = 1
+
+[card]
+rate = "0.0320"
+extra_per_installment = "0.0110"
+max_installments = 12

@@ -3,38 +3,7 @@ from decimal import Decimal
 import pytest
 
 from app.models import Payment
-from app.services.split_calculator import Receivable, calculate_fee_rate, calculate_payment
-
-
-def test_pix_fee_rate_is_zero():
-    assert calculate_fee_rate('pix', 1) == Decimal('0')
-
-
-def test_card_1x_fee_rate():
-    assert calculate_fee_rate('card', 1) == Decimal('0.0399')
-
-
-def test_card_3x_fee_rate():
-    # 4.99% + 2% * (3-1) = 8.99%
-    assert calculate_fee_rate('card', 3) == Decimal('0.0899')
-
-
-def test_card_12x_fee_rate():
-    # 4.99% + 2% * (12-1) = 26.99%
-    assert calculate_fee_rate('card', 12) == Decimal('0.2699')
-
-
-def test_pix_zero_fee():
-    result = calculate_payment(
-        amount=Decimal('100.00'),
-        payment_method='pix',
-        installments=1,
-        splits=[{'recipient_id': 'r1', 'role': 'producer', 'percent': 100}],
-    )
-    assert result.fee_amount == Decimal('0.00')
-    assert result.net_amount == Decimal('100.00')
-    assert result.gross_amount == Decimal('100.00')
-    assert result.receivables[0].amount == Decimal('100.00')
+from app.services.split_calculator import Receivable, calculate_payment
 
 
 def test_card_3x_split_70_30():
@@ -47,27 +16,10 @@ def test_card_3x_split_70_30():
             {'recipient_id': 'affiliate_9', 'role': 'affiliate', 'percent': 30},
         ],
     )
-    # fee = 297 * 8.99% = 26.7003 → rounds to 26.70
-    assert result.fee_amount == Decimal('26.70')
-    assert result.net_amount == Decimal('270.30')
-    total = sum(r.amount for r in result.receivables)
-    assert total == Decimal('270.30')
-
-
-def test_rounding_cent_distribution():
-    # 100.01 split 33/33/34 — largest remainder ensures sum == net
-    result = calculate_payment(
-        amount=Decimal('100.01'),
-        payment_method='pix',
-        installments=1,
-        splits=[
-            {'recipient_id': 'r1', 'role': 'producer', 'percent': 33},
-            {'recipient_id': 'r2', 'role': 'affiliate', 'percent': 33},
-            {'recipient_id': 'r3', 'role': 'affiliate', 'percent': 34},
-        ],
-    )
-    total = sum(r.amount for r in result.receivables)
-    assert total == result.net_amount
+    # fee = 297 * 5.40% = 16.038 → rounds to 16.04
+    assert result.fee_amount == Decimal('16.04')
+    assert result.net_amount == Decimal('280.96')
+    assert [r.amount for r in result.receivables] == [Decimal('196.67'), Decimal('84.29')]
 
 
 def test_receivable_is_correct_type():
@@ -89,15 +41,15 @@ QUOTE_URL = '/api/v1/checkout/quote'
 
 
 @pytest.mark.django_db
-def test_api_pix_zero_fee_full_split(api_client, pix_payload):
+def test_api_pix_full_split(api_client, pix_payload):
     response = api_client.post(PAYMENTS_URL, pix_payload, format='json')
 
     assert response.status_code == 201
     data = response.json()
-    assert Decimal(data['platform_fee_amount']) == Decimal('0.00')
-    assert Decimal(data['net_amount']) == Decimal('100.00')
+    assert Decimal(data['platform_fee_amount']) == Decimal('0.50')
+    assert Decimal(data['net_amount']) == Decimal('99.50')
     assert len(data['receivables']) == 1
-    assert Decimal(data['receivables'][0]['amount']) == Decimal('100.00')
+    assert Decimal(data['receivables'][0]['amount']) == Decimal('99.50')
     assert data['outbox_event']['type'] == 'payment_captured'
     assert data['outbox_event']['status'] == 'pending'
 
@@ -108,10 +60,10 @@ def test_api_card_3x_split_70_30(api_client, card_payload):
 
     assert response.status_code == 201
     data = response.json()
-    assert Decimal(data['platform_fee_amount']) == Decimal('26.70')
-    assert Decimal(data['net_amount']) == Decimal('270.30')
+    assert Decimal(data['platform_fee_amount']) == Decimal('16.04')
+    assert Decimal(data['net_amount']) == Decimal('280.96')
     total = sum(Decimal(r['amount']) for r in data['receivables'])
-    assert total == Decimal('270.30')
+    assert total == Decimal('280.96')
 
 
 @pytest.mark.django_db

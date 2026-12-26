@@ -1,26 +1,24 @@
-# mini-split
+# split-ledger
 
-Mini split engine para um desafio técnico. Calcula taxas, distribui recebíveis entre múltiplos destinatários e registra o pagamento com ledger entries e um evento de outbox.
+Mini split engine para um desafio técnico. Calcula taxas, distribui recebíveis entre múltiplos destinatários e registra tudo num livro de partidas dobradas que o próprio PostgreSQL mantém fechado.
 
 ## Stack
 
-- Python 3.12
-- Django 5.1 + Django REST Framework
-- SQLite (dev) — troque pela variável `DATABASE_URL` em produção
+- Python 3.12 ou 3.13
+- Django 5.2 + Django REST Framework
+- PostgreSQL 17 (via Docker)
 - pytest
 
 ## Como rodar
 
+Precisa de Docker, Python e Poetry.
+
 ```bash
-# Instalar dependências
 make install
-
-# Criar o banco
-make migrate
-
-# Subir o servidor
-make dev
+make dev    # sobe o banco, cria as tabelas e serve em http://127.0.0.1:8000
 ```
+
+Se as portas estiverem ocupadas, use `make dev PORT=8001` e a variável `DB_PORT` para o banco (padrão 55432).
 
 ## Endpoints
 
@@ -64,19 +62,38 @@ Idempotência via header `Idempotency-Key`: mesma key + mesmo payload retorna 20
 
 Simula o cálculo sem persistir nada. Mesma request do `/payments`, sem o header de idempotência. Útil para mostrar o breakdown de taxas antes de confirmar.
 
+### GET /api/v1/recipients/{id}/balance
+
+Saldo do recebedor, somado a partir do livro.
+
 ## Testes
 
 ```bash
 make test
 ```
 
-Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input e o comportamento do quote.
+Cobre os 5 cenários do desafio: PIX à vista, CARD 3x split 70/30, arredondamento de centavo, idempotência (mesma key sem duplicata, key diferente com 409), além de validações de input, o comportamento do quote e as proteções do livro. Os testes também rodam em PostgreSQL, porque é nele que estão as proteções.
 
 ## Decisões técnicas
 
 ### Precisão
 
 Tudo `Decimal`, do serializer até o banco. Nunca passa por `float`. A taxa é calculada com `ROUND_HALF_UP` sobre o gross amount — então 297 × 5.40% = 16.038 vira 16.04.
+
+### Livro de partidas dobradas
+
+Cada venda vira uma operação cujos lançamentos somam zero. O dinheiro que entra é positivo, e o que a plataforma deve a alguém é negativo:
+
+| Conta | Valor |
+|---|---|
+| `cash` | 297.00 |
+| `platform_fees` | -16.04 |
+| `recipient:producer_1` | -196.67 |
+| `recipient:affiliate_9` | -84.29 |
+
+O banco recusa uma operação que não soma zero e qualquer `UPDATE` ou `DELETE` nos lançamentos ([`0002_ledger_guards.py`](app/migrations/0002_ledger_guards.py)). A aplicação já grava certo, mas isso protege contra um bug futuro ou um ajuste manual.
+
+O saldo não fica salvo: é a soma dos lançamentos do recebedor, então nunca diverge deles. O custo é uma consulta que cresce com o histórico.
 
 ### Taxas
 
@@ -99,15 +116,14 @@ Usei largest remainder: calculo o `floor` de cada parte, em centavos inteiros, e
 - Latência p99 do `POST /payments`
 - Taxa de 409 por `Idempotency-Key` — se subir, tem bug no cliente
 - Lag da fila de outbox (`status = 'pending'` com `created_at` antigo)
-- Job de reconciliação periódico: `sum(ledger_entries.amount) != payment.net_amount` não deveria acontecer nunca, mas precisa de alerta
 
 ### O que faria a seguir
 
-Worker pra publicar os `OutboxEvent` pendentes, `DATABASE_URL` via `dj-database-url` pra trocar de SQLite em prod, e um `GET /api/v1/payments/{id}` pra consulta.
+Worker pra publicar os `OutboxEvent` pendentes e um `GET /api/v1/payments/{id}` pra consulta.
 
 ## Uso de IA
 
-Usei IA como apoio para levantar casos de borda no algoritmo de distribuição de centavos e sugerir métricas de monitoramento. A arquitetura do projeto, a estratégia de idempotência e a implementação do split engine foram definidas e revisadas por mim. E por fim na utilização de code-review no Pull Request.
+Projetado por mim, implementado com agentes de IA (Claude Code) e validado por testes automatizados.
 
 ## PR
 

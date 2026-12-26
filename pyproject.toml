@@ -1,15 +1,16 @@
 [tool.poetry]
-name = "mini-split"
-version = "0.1.0"
-description = "Mini split engine — backend challenge"
-authors = ["Rafael"]
+name = "split-ledger"
+version = "0.2.0"
+description = "Marketplace payment split on a double-entry ledger that PostgreSQL itself keeps balanced."
+authors = ["Rafael Wielewski"]
 readme = "README.md"
 package-mode = false
 
 [tool.poetry.dependencies]
-python = ">=3.12,<3.13"
-django = "^5.1"
-djangorestframework = "^3.15"
+python = ">=3.12,<3.14"
+django = "^5.2"
+djangorestframework = "^3.16"
+psycopg = { extras = ["binary"], version = "^3.2" }
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
@@ -20,6 +21,11 @@ ruff = "^0.7"
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 pythonpath = ["."]
+addopts = "--cov=app --cov-report=term-missing --cov-fail-under=90"
+
+[tool.coverage.run]
+branch = true
+omit = ["app/tests/*", "app/migrations/*"]
 
 [tool.ruff]
 line-length = 120
@@ -30,7 +36,7 @@ quote-style = "single"
 indent-style = "space"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "Q"]
+select = ["E", "F", "I", "Q", "B", "UP"]
 exclude = ["app/migrations/*"]
 
 [tool.ruff.lint.flake8-quotes]

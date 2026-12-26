@@ -1,19 +1,26 @@
-.PHONY: install dev migrate test lint format
+.PHONY: install db migrate dev test lint format
+
+PORT ?= 8000
 
 install:
 	poetry install
 
-dev:
-	python manage.py runserver
+db:
+	docker compose up -d --wait db
 
-migrate:
-	python manage.py migrate
+migrate: db
+	poetry run python manage.py migrate
 
-test:
-	pytest --cov=app --cov-report=term-missing
+dev: migrate
+	DJANGO_DEBUG=1 poetry run python manage.py runserver $(PORT)
+
+test: db
+	poetry run pytest
 
 lint:
-	ruff check .
+	poetry run ruff check .
+	poetry run ruff format --check .
 
 format:
-	ruff format .
+	poetry run ruff check --fix .
+	poetry run ruff format .
